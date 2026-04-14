@@ -63,6 +63,9 @@ ggplot() +
     size = 2.5,
     alpha = 0.9
   ) +
+  scale_y_discrete(
+    labels = function(x) sprintf("%.1f", as.numeric(x))
+  ) +
   labs(
     title = "Coarse (>250 um) TRWP Concentration (#/m3) vs. Depth",
     x = "Concentration (#/m3)",
@@ -71,6 +74,7 @@ ggplot() +
   theme_minimal(base_size = 14) + 
   theme(legend.position = "none")
 
+ggsave("figures/coarse_depth_profile.jpg", last_plot(), width = 7, height = 4, dpi = 600, bg = "white")
 
 #Significance Testing ----
 #Kruskal–Wallis test
