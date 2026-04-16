@@ -1,5 +1,5 @@
 library(tidyverse)
-library(viridis)
+library(RColorBrewer)
 
 field_data <- read.csv("data/input_data/field_data.csv")
 coarse_particle_counts <- read.csv("data/input_data/coarse_particle_counts.csv")
@@ -52,7 +52,7 @@ ggplot() +
       x = mean_concentration_m3,
       y = factor(mid_depth_cm, levels = sort(unique(mid_depth_cm)))
     ),
-    fill = viridis::viridis(5, option = "magma")[3]
+    fill = RColorBrewer::brewer.pal(5, "YlGnBu")[3]
   ) +
   geom_point(
     data = coarse_concentration,
