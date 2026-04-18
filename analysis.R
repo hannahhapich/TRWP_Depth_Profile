@@ -103,12 +103,126 @@ summary(lm_depth) #negative trend (slope = -0.26), insignificant (p = 0.13)
 
 
 
+#TRWP settling data model fit ----
+library(broom)
+combined <- read.csv("data/dittmar_lofty_data_combined.csv")
+
+# POWER LAW FIT: w_s = a * L^b
+# Weighted regression — each dataset contributes equally (50/50)
+# All data points included
+
+fit_data <- combined |>
+  filter(
+    !is.na(feret_length_um),
+    !is.na(displacement_velocity_mm_s),
+    displacement_velocity_mm_s > 0,
+    feret_length_um > 0
+  ) |>
+  mutate(dataset = if_else(str_detect(file_name, "lofty"), "Lofty", "Dittmar")) |>
+  group_by(dataset) |>
+  mutate(weight = 1 / n()) |>
+  ungroup()
+
+#Weighted log-log linear regression
+fit <- lm(
+  log(displacement_velocity_mm_s) ~ log(feret_length_um),
+  data    = fit_data,
+  weights = weight
+)
+
+a  <- exp(coef(fit)[1])
+b  <- coef(fit)[2]
+r2 <- summary(fit)$r.squared
+
+cat(sprintf("w_s = %.4f * L^%.4f  (R² = %.3f)\n", a, b, r2))
+
+#Prediction curve with 95% CI
+pred_range <- tibble(
+  feret_length_um = exp(seq(
+    log(1),
+    log(max(fit_data$feret_length_um, na.rm = TRUE)),
+    length.out = 300
+  ))
+)
+
+preds <- predict(fit, newdata = pred_range, interval = "confidence") |>
+  as_tibble()
+
+curve <- pred_range |>
+  mutate(
+    displacement_velocity_mm_s = exp(preds$fit),
+    ci_lower                   = exp(preds$lwr),
+    ci_upper                   = exp(preds$upr)
+  )
+
+#Scatter plot data
+plot_data <- combined |>
+  mutate(
+    dataset = if_else(str_detect(file_name, "lofty"), "Lofty et al. 2026", "Dittmar et al. 2025")
+  ) |>
+  filter(
+    !is.na(feret_length_um),
+    !is.na(displacement_velocity_mm_s),
+    displacement_velocity_mm_s > 0,
+    feret_length_um > 0
+  )
+
+# Equation label
+eq_label <- sprintf("w[s] == %.4f ~ L^%.4f ~ ~(R^2 == %.3f)", a, b, r2)
+
+#Plot
+ggplot() +
+  geom_point(
+    data = plot_data,
+    aes(x = feret_length_um, y = displacement_velocity_mm_s, color = dataset),
+    alpha = 0.35, size = 1.5
+  ) +
+  geom_ribbon(
+    data = curve,
+    aes(x = feret_length_um, ymin = ci_lower, ymax = ci_upper),
+    fill = "#2D2D2D", alpha = 0.15,
+    inherit.aes = FALSE
+  ) +
+  geom_line(
+    data = curve,
+    aes(x = feret_length_um, y = displacement_velocity_mm_s),
+    color = "#2D2D2D", linewidth = 1,
+    inherit.aes = FALSE
+  ) +
+  annotate("text", x = 1400, y = 4.5, label = eq_label,
+           parse = TRUE, color = "#2D2D2D", size = 3.8, hjust = 0) +
+  scale_color_manual(
+    values = c("Lofty et al. 2026" = "#E07B54", "Dittmar et al. 2025" = "#4A90C4"),
+    name   = NULL
+  ) +
+  scale_x_continuous(name = "Feret Length (µm)", labels = scales::comma) +
+  scale_y_continuous(name = "Displacement Settling Velocity (mm/s)") +
+  labs(
+    title    = "Feret Length vs. Settling Velocity of TRWPs",
+    subtitle = "Weighted power law fit with 95% CI — datasets weighted equally"
+  ) +
+  theme_bw(base_size = 13) +
+  theme(
+    legend.position  = c(0.15, 0.88),
+    legend.background = element_rect(fill = alpha("white", 0.8), color = NA),
+    plot.title       = element_text(face = "bold"),
+    panel.grid.minor = element_blank()
+  )
+
+ggsave("figures/feret_vs_settling_weighted_powerlaw.png", width = 9, height = 6, dpi = 300)
 
 
+#Start constructing Rouse profile ----
+#Approximate settling velocity given curve
+approx_settling <- tibble(feret_length_um = c(2500, 1000, 500, 250, 100, 20, 10)) |>
+  mutate(
+    displacement_velocity_mm_s = a * feret_length_um^b
+  )
 
 
-
-
-
+#Pull velocity profile data
+velocity_profile <- field_data |>
+  select(sample_ID, mid_depth_cm, depth_class, mean_velocity_m_s) |>
+  filter(!is.na(mean_velocity_m_s))
 
 
