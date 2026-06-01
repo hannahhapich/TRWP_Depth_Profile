@@ -8,6 +8,7 @@ compile.R
 data/.DS_Store
 data/lofty_data.csv
 data/dittmar_data_compiled.csv
+data/dittmar_lofty_data_combined.csv
 coarse_analysis.R
 py_analysis.R
 data/*
