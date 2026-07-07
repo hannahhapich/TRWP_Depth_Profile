@@ -1525,8 +1525,6 @@ ggplot(fines_data, aes(x = log_C, y = log_eta)) +
     y = "log(eta)  [log((h-z)/z)] (bed at bottom, surface at top)"
   ) +
   theme_minimal(base_size = 13)
-ggsave("figures/rouse_fit_fines.png", width = 8, height = 5, dpi = 300, bg = "white")
-
 
 ##Ultrafines ----
 #Join depth measurements with TRWP concentration data (averages, not replicates)
@@ -1592,8 +1590,6 @@ ggplot(ultrafines_data, aes(x = log_C, y = log_eta)) +
     y = "log(eta)  [log((h-z)/z)] (bed at bottom, surface at top)"
   ) +
   theme_minimal(base_size = 13)
-
-ggsave("figures/rouse_fit_ultrafines.png", width = 8, height = 5, dpi = 300, bg = "white")
 
 
 ##Faceted plots to match SSC ----
