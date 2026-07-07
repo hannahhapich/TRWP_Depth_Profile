@@ -1118,13 +1118,6 @@ ggsave("figures/trwp_conc_fines.png", width = 8, height = 5, dpi = 300, bg = "wh
 
 
 
-
-
-
-
-
-
-
 ##Ultrafines ----
 #Extract model coefficients
 ultra_intercept <- coef(lm_ultra)[1]
@@ -1451,9 +1444,762 @@ ggplot(
 ggsave("figures/trwp_conc_ultrafines.png", width = 8, height = 5, dpi = 300, bg = "white")
 
 
+#Fit TRWP data to Rouse curves----
+##Fines ----
+#Add depth measurements from field_data
+depth_lookup <- field_data %>%
+  filter(sample_type == "Net") %>%
+  select(depth_class, mid_depth_cm) %>%
+  distinct() %>%
+  #if h/h0 = 0, surface samples disappear, so change to just below h0 (only for bulk water because grabs were taken at the surface interface)
+  mutate(mid_depth_cm = if_else(depth_class == "surface", 36, mid_depth_cm))
+
+#h = max mid_depth_cm across all depth classes (water surface)
+h_value <- 38.1
+
+#Join depth measurements with TRWP concentration data (replicate)
+profile_data <- fines_plot_data_mass %>%
+  left_join(depth_lookup, by = c("category" = "depth_class")) %>%
+  mutate(h = h_value)
+
+#Visualize replicates for each size class
+ggplot(profile_data, aes(x = trwp_per_L, y = mid_depth_cm)) +
+  geom_point(size = 2.5, alpha = 0.7, color = "steelblue") +
+  facet_wrap(~ size_class, scales = "free_x") +
+  labs(
+    x = "TRWP concentration (ug/L)",
+    y = "Height above bed (cm)",
+    title = "Raw replicate TRWP concentration profiles by size class"
+  ) +
+  theme_minimal(base_size = 13)
+
+#Visualize replicates on log-log scale for each size class
+ggplot(profile_data, aes(x = trwp_per_L, y = mid_depth_cm)) +
+  geom_point(size = 2.5, alpha = 0.7, color = "steelblue") +
+  scale_x_log10() +
+  facet_wrap(~ size_class, scales = "free_x") +
+  labs(
+    x = "TRWP concentration (ug/L, log scale)",
+    y = "Height above bed (cm)",
+    title = "Raw replicate TRWP concentration profiles by size class (log-x)"
+  ) +
+  theme_minimal(base_size = 13)
+
+## >100um size class doesn't show any clear trends, so we'll just attempt to fit to the 20-100um class
+#Filter to just the 20-100 um size class
+fines_data <- profile_data %>%
+  filter(size_class == "20-100 µm")
+
+#Log-linear Rouse diagnostic
+#eta = (h - z) / z
+#log(C) = P * log(eta) + intercept
+#Slope of this regression = estimate of Rouse number P
+
+fines_data <- fines_data %>%
+  mutate(
+    eta = (h - mid_depth_cm) / mid_depth_cm,
+    log_eta = log(eta),
+    log_C = log(trwp_per_L)
+  ) %>%
+  filter(is.finite(log_eta), is.finite(log_C))
+
+fit <- lm(log_C ~ log_eta, data = fines_data)
+
+cat("Fitted P (slope):", coef(fit)[["log_eta"]], "\n")
+#Slope (Rouse) = -0.11; washload
+
+cat("R-squared:", summary(fit)$r.squared, "\n")
+cat("Adjusted R-squared:", summary(fit)$adj.r.squared, "\n\n")
+print(summary(fit))
+
+#Plot: log_C vs log_eta with fitted line
+ggplot(fines_data, aes(x = log_C, y = log_eta)) +
+  geom_point(size = 2.5, alpha = 0.7, color = "steelblue") +
+  geom_smooth(method = "lm", color = "firebrick", se = TRUE,
+              orientation = "y") +
+  scale_y_reverse() +
+  labs(
+    title = paste0("20-100 µm: log-linear Rouse fit (R² = ",
+                   round(summary(fit)$r.squared, 3), ")"),
+    x = "log(TRWP concentration)",
+    y = "log(eta)  [log((h-z)/z)] (bed at bottom, surface at top)"
+  ) +
+  theme_minimal(base_size = 13)
+ggsave("figures/rouse_fit_fines.png", width = 8, height = 5, dpi = 300, bg = "white")
+
+
+##Ultrafines ----
+#Join depth measurements with TRWP concentration data (averages, not replicates)
+#NOTE: depth_lookup and h_value are already defined above from the fines block --
+#reusing them here since field_data/depth classes are the same.
+profile_data_ultrafines <- ultrafines_summary_mass %>%
+  left_join(depth_lookup, by = c("category" = "depth_class")) %>%
+  mutate(h = h_value)
+
+#Visualize averages for the <20um size class
+ggplot(profile_data_ultrafines, aes(x = trwp_per_L, y = mid_depth_cm)) +
+  geom_point(size = 2.5, alpha = 0.7, color = "steelblue") +
+  labs(
+    x = "TRWP concentration (ug/L)",
+    y = "Height above bed (cm)",
+    title = "Mean TRWP concentration profile, < 20 µm"
+  ) +
+  theme_minimal(base_size = 13)
+
+#Visualize on log-log scale
+ggplot(profile_data_ultrafines, aes(x = trwp_per_L, y = mid_depth_cm)) +
+  geom_point(size = 2.5, alpha = 0.7, color = "steelblue") +
+  scale_x_log10() +
+  labs(
+    x = "TRWP concentration (ug/L, log scale)",
+    y = "Height above bed (cm)",
+    title = "Mean TRWP concentration profile, < 20 µm (log-x)"
+  ) +
+  theme_minimal(base_size = 13)
+
+#Log-linear Rouse diagnostic
+#eta = (h - z) / z
+#log(C) = P * log(eta) + intercept
+#Slope of this regression = estimate of Rouse number P
+#NOTE: only 5 points here (one per depth class, since these are averages,
+#not replicates) -- R2/slope will be on much thinner footing than the
+#fines fit above.
+ultrafines_data <- profile_data_ultrafines %>%
+  mutate(
+    eta = (h - mid_depth_cm) / mid_depth_cm,
+    log_eta = log(eta),
+    log_C = log(trwp_per_L)
+  ) %>%
+  filter(is.finite(log_eta), is.finite(log_C))
+fit_ultrafines <- lm(log_C ~ log_eta, data = ultrafines_data)
+cat("Fitted P (slope):", coef(fit_ultrafines)[["log_eta"]], "\n")
+#Slope (Rouse) = -0.33; washload
+
+cat("R-squared:", summary(fit_ultrafines)$r.squared, "\n")
+cat("Adjusted R-squared:", summary(fit_ultrafines)$adj.r.squared, "\n\n")
+print(summary(fit_ultrafines))
+
+#Plot: log_C vs log_eta with fitted line
+ggplot(ultrafines_data, aes(x = log_C, y = log_eta)) +
+  geom_point(size = 2.5, alpha = 0.7, color = "steelblue") +
+  geom_smooth(method = "lm", color = "firebrick", se = TRUE,
+              orientation = "y") +
+  scale_y_reverse() +
+  labs(
+    title = paste0("< 20 µm: log-linear Rouse fit (R² = ",
+                   round(summary(fit_ultrafines)$r.squared, 3), ")"),
+    x = "log(TRWP concentration)",
+    y = "log(eta)  [log((h-z)/z)] (bed at bottom, surface at top)"
+  ) +
+  theme_minimal(base_size = 13)
+
+ggsave("figures/rouse_fit_ultrafines.png", width = 8, height = 5, dpi = 300, bg = "white")
+
+
+##Faceted plots to match SSC ----
+##TRWP concentration-depth profiles by size class (1-20, 20-100, >100 µm), with Rouse fits
+trwp_size_colors <- c(
+  "1-20 µm"   = "#c7e9f1",
+  "20-100 µm" = "#7fcdbb",
+  "> 100 µm"   = "#5996CF"
+)
+
+# 1-20 µm: averages only (no per-replicate data), reuse ultrafines profile
+ultrafines_plot <- profile_data_ultrafines %>%
+  mutate(size_class = "1-20 µm")
+
+# 20-100 µm and >100 µm: replicate-level data already in profile_data
+fines_plot <- profile_data
+
+# bars: mean concentration per depth x size_class
+trwp_summary_bars <- bind_rows(
+  ultrafines_plot %>% select(depth_class = category, size_class, trwp_per_L, mid_depth_cm),
+  fines_plot %>%
+    group_by(category, size_class) %>%
+    summarise(trwp_per_L = mean(trwp_per_L), .groups = "drop") %>%
+    left_join(depth_lookup, by = c("category" = "depth_class")) %>%
+    rename(depth_class = category)
+) %>%
+  mutate(size_class = factor(size_class, levels = c("1-20 µm", "20-100 µm", "> 100 µm")))
+
+# points: replicate-level, only available for 20-100 and >100 µm
+trwp_points <- fines_plot %>%
+  mutate(size_class = factor(size_class, levels = c("1-20 µm", "20-100 µm", "> 100 µm")))
+
+# Rouse fit helper
+fit_rouse_by_class <- function(data) {
+  d <- data %>%
+    mutate(
+      eta = (h_value - mid_depth_cm) / mid_depth_cm,
+      log_eta = log(eta),
+      log_C = log(trwp_per_L)
+    ) %>%
+    filter(is.finite(log_eta), is.finite(log_C))
+  fit <- lm(log_C ~ log_eta, data = d)
+  tibble(intercept = coef(fit)[["(Intercept)"]], Z = coef(fit)[["log_eta"]], r_squared = summary(fit)$r.squared)
+}
+
+trwp_rouse_coefs <- bind_rows(
+  fit_rouse_by_class(ultrafines_plot) %>% mutate(size_class = "1-20 µm"),
+  fit_rouse_by_class(fines_plot %>% filter(size_class == "20-100 µm")) %>% mutate(size_class = "20-100 µm"),
+  fit_rouse_by_class(fines_plot %>% filter(size_class == "> 100 µm")) %>% mutate(size_class = "> 100 µm")
+) %>%
+  mutate(size_class = factor(size_class, levels = c("1-20 µm", "20-100 µm", "> 100 µm")))
+
+print(trwp_rouse_coefs)
+
+z_seq <- seq(3, 37, length.out = 100)
+trwp_rouse_curves <- trwp_rouse_coefs %>%
+  mutate(curve = pmap(list(intercept, Z), function(intercept, Z) {
+    tibble(
+      mid_depth_cm = z_seq,
+      eta = (h_value - z_seq) / z_seq,
+      trwp_per_L = exp(intercept + Z * log(eta))
+    )
+  })) %>%
+  select(size_class, curve) %>%
+  unnest(curve)
+
+trwp_rouse_labels <- trwp_rouse_coefs %>%
+  mutate(label = paste0("Z = ", ifelse(Z >= 0, "+", ""), round(Z, 2)))
+
+ggplot() +
+  geom_col(
+    data = trwp_summary_bars,
+    aes(x = trwp_per_L, y = mid_depth_cm, fill = size_class),
+    orientation = "y", width = 3
+  ) +
+  geom_point(
+    data = trwp_points,
+    aes(x = trwp_per_L, y = mid_depth_cm, fill = size_class),
+    shape = 21, size = 2.8, stroke = 0.3, alpha = 0.85,
+    position = position_jitter(height = 0.6, width = 0)
+  ) +
+  geom_line(
+    data = trwp_rouse_curves,
+    aes(x = trwp_per_L, y = mid_depth_cm),
+    color = "gray50", linetype = "dashed", linewidth = 0.8
+  ) +
+  geom_text(
+    data = trwp_rouse_labels,
+    aes(x = Inf, y = Inf, label = label),
+    hjust = 1.1, vjust = 3, size = 5, color = "black"
+  ) +
+  facet_wrap(~ size_class, ncol = 1, scales = "free_x") +
+  scale_fill_manual(values = trwp_size_colors, guide = "none") +
+  labs(
+    x = "TRWP concentration (µg/L)",
+    y = "Height above bed (cm)"
+    #title = "TRWP concentration-depth profiles by size class with Rouse fits"
+  ) +
+  theme_minimal(base_size = 13)
+ggsave("figures/rouse_fit_TRWP_fines.png", width = 7, height = 9, dpi = 300, bg = "white")
 
 
 
+
+
+
+#Suspended sediment analysis ----
+psa_data <- read.csv("data/input_data/psa_data.csv")
+ss_mass_coarse <- read.csv("data/input_data/ss_mass_coarse.csv")
+ss_mass_fines <- read.csv("data/input_data/ss_mass_fines.csv")
+
+
+##Reconstructing full PSDs for coarse SS ----
+#Total PSA mass per depth x size class, pooled across whatever replicates exist
+mass_by_depth_size <- ss_mass_coarse %>%
+  group_by(depth_class, size_fraction_um) %>%
+  summarise(total_g_m3 = sum(ss_g_m3), .groups = "drop") %>%
+  rename(size_class = size_fraction_um)
+
+#Mass weight of each size class within each depth (should sum to 1 per depth)
+mass_weights <- mass_by_depth_size %>%
+  group_by(depth_class) %>%
+  mutate(mass_weight = total_g_m3 / sum(total_g_m3)) %>%
+  ungroup()
+
+#Average PSD across sample replicates, per depth x size class x diameter
+psd_avg <- psa_data %>%
+  group_by(depth_class, size_class, diameter_um) %>%
+  summarise(vol_pct = mean(vol_pct), .groups = "drop")
+
+#Apply mass weights to averaged PSDs, sum across size classes -> combined PSD per depth
+combined_psd <- psd_avg %>%
+  left_join(mass_weights, by = c("depth_class", "size_class")) %>%
+  mutate(weighted_vol_pct = vol_pct * mass_weight) %>%
+  group_by(depth_class, diameter_um) %>%
+  summarise(vol_pct = sum(weighted_vol_pct), .groups = "drop")
+
+###Visualize combined PSDs per depth ----
+#Compute D50 per depth from the combined PSD's cumulative distribution
+d50_by_depth <- combined_psd %>%
+  arrange(depth_class, diameter_um) %>%
+  group_by(depth_class) %>%
+  mutate(cum_pct = cumsum(vol_pct)) %>%
+  summarise(d50 = approx(cum_pct, diameter_um, xout = 50)$y, .groups = "drop")
+
+depth_colors <- c(
+  "surface"  = "#c7e9f1",
+  "mid high" = "#7fcdbb",
+  "mid mid"  = "#5996CF",
+  "mid low"  = "#08519c",
+  "bottom"   = "#1D2951"
+)
+
+combined_psd %>%
+  mutate(depth_class = factor(depth_class,
+                              levels = c("surface", "mid high", "mid mid", "mid low", "bottom"))) %>%
+  ggplot(aes(x = diameter_um, y = vol_pct, color = depth_class)) +
+  geom_line(linewidth = 0.7) +
+  geom_vline(data = d50_by_depth %>%
+               mutate(depth_class = factor(depth_class,
+                                           levels = c("surface", "mid high", "mid mid", "mid low", "bottom"))),
+             aes(xintercept = d50, color = depth_class, linetype = "Median (D50)"),
+             linewidth = 0.6, show.legend = c(color = FALSE, linetype = TRUE)) +
+  scale_x_log10() +
+  coord_cartesian(xlim = c(10, 2000)) +
+  scale_color_manual(values = depth_colors) +
+  scale_linetype_manual(
+    name = NULL,
+    values = c("Median (D50)" = "dashed"),
+    guide = guide_legend(override.aes = list(color = "black"))
+  ) +
+  labs(
+    x = "Diameter (µm, log scale)",
+    y = "Differential Volume (%)",
+    color = "Depth",
+    title = "Reconstructed PSD by depth (mass-weighted, 100–250 + 250–2000 µm)"
+  ) +
+  theme_bw()
+
+ggsave("figures/SS_psd_coarse.png", width = 8, height = 5, dpi = 300, bg = "white")
+
+#Compute D10, D25, D50, D75, D90 per depth
+psd_quantiles_by_depth <- combined_psd %>%
+  arrange(depth_class, diameter_um) %>%
+  group_by(depth_class) %>%
+  mutate(cum_pct = cumsum(vol_pct)) %>%
+  summarise(
+    d10 = approx(cum_pct, diameter_um, xout = 10)$y,
+    d25 = approx(cum_pct, diameter_um, xout = 25)$y,
+    d50 = approx(cum_pct, diameter_um, xout = 50)$y,
+    d75 = approx(cum_pct, diameter_um, xout = 75)$y,
+    d90 = approx(cum_pct, diameter_um, xout = 90)$y,
+    .groups = "drop"
+  ) %>%
+  mutate(depth_class = factor(depth_class,
+                              levels = c("surface", "mid high", "mid mid", "mid low", "bottom")))
+
+#Box and whisker plot representing D10, D25, median (D50), D75, and D90
+  ggplot(psd_quantiles_by_depth, aes(y = depth_class, color = depth_class, fill = depth_class)) +
+  geom_boxplot(
+    aes(xmin = d10, xlower = d25, xmiddle = d50, xupper = d75, xmax = d90),
+    stat = "identity",
+    orientation = "y",
+    width = 0.5,
+    color = NA,
+    alpha = 0.25
+  ) +
+  geom_boxplot(
+    aes(xmin = d10, xlower = d25, xmiddle = d50, xupper = d75, xmax = d90),
+    stat = "identity",
+    orientation = "y",
+    width = 0.5,
+    linewidth = 1.1,
+    fill = NA
+  ) +
+  scale_x_log10() +
+  scale_y_discrete(limits = rev) +
+  scale_color_manual(values = depth_colors, guide = "none") +
+  scale_fill_manual(values = depth_colors, guide = "none") +
+  labs(
+    x = "Diameter (µm, log scale)",
+    y = NULL,
+    title = "Particle size distribution summary by depth",
+    subtitle = "Box = D25\u2013D75, line = median (D50); whiskers = D10\u2013D90"
+  ) +
+  theme_minimal() +
+  theme(panel.grid.major.y = element_blank())
+
+ggsave("figures/SS_whisker_coarse.png", width = 8, height = 5, dpi = 300, bg = "white")
+  
+
+##Split the 250-2000 µm mass into finer sub-bins using PSDs
+
+#Known mass concentration for the 250-2000 fraction, per depth
+mass_250_2000 <- ss_mass_coarse %>%
+  filter(size_fraction_um == "250-2000") %>%
+  group_by(depth_class) %>%
+  summarise(mass_g_m3 = sum(ss_g_m3), .groups = "drop")
+
+#Average PSD (across replicates) for just the 250-2000 fraction
+psd_250_2000 <- psa_data %>%
+  filter(size_class == "250-2000") %>%
+  group_by(depth_class, diameter_um) %>%
+  summarise(vol_pct = mean(vol_pct), .groups = "drop")
+
+#Keep only channels within the fraction's own nominal range, assign sub-bins
+subbin_breaks <- c(250, 500, 1000, 2000)
+subbin_labels <- c("250-500", "500-1000", "1000-2000")
+
+psd_250_2000_binned <- psd_250_2000 %>%
+  filter(diameter_um >= 250, diameter_um < 2000) %>%
+  mutate(sub_bin = cut(diameter_um, breaks = subbin_breaks, labels = subbin_labels, right = FALSE))
+
+#Proportion of the fraction's in-range signal falling in each sub-bin, per depth
+subbin_proportions <- psd_250_2000_binned %>%
+  group_by(depth_class, sub_bin) %>%
+  summarise(vol_pct_in_bin = sum(vol_pct), .groups = "drop") %>%
+  group_by(depth_class) %>%
+  mutate(proportion = vol_pct_in_bin / sum(vol_pct_in_bin)) %>%
+  ungroup()
+
+#Apply proportions to the known mass to get sub-bin mass concentrations
+subbin_mass <- subbin_proportions %>%
+  left_join(mass_250_2000, by = "depth_class") %>%
+  mutate(sub_bin_mass_g_m3 = mass_g_m3 * proportion) %>%
+  select(depth_class, sub_bin, sub_bin_mass_g_m3)
+
+
+
+
+##Size-specific SS concentration depth profile ----
+subbin_breaks <- c(250, 500, 1000, 2000)
+subbin_labels <- c("250-500", "500-1000", "1000-2000")
+
+#Known mass concentration for the 250-2000 fraction, per depth (mean across replicates)
+mass_250_2000 <- ss_mass_coarse %>%
+  filter(size_fraction_um == "250-2000") %>%
+  group_by(depth_class) %>%
+  summarise(mass_g_m3 = mean(ss_g_m3), .groups = "drop")
+
+#Average PSD (across replicates) for just the 250-2000 fraction
+psd_250_2000 <- psa_data %>%
+  filter(size_class == "250-2000") %>%
+  group_by(depth_class, diameter_um) %>%
+  summarise(vol_pct = mean(vol_pct), .groups = "drop")
+
+#Keep only channels within the fraction's own nominal range, assign sub-bins
+psd_250_2000_binned <- psd_250_2000 %>%
+  filter(diameter_um >= 250, diameter_um < 2000) %>%
+  mutate(sub_bin = cut(diameter_um, breaks = subbin_breaks, labels = subbin_labels, right = FALSE))
+
+#Proportion of the fraction's in-range signal falling in each sub-bin, per depth
+subbin_proportions <- psd_250_2000_binned %>%
+  group_by(depth_class, sub_bin) %>%
+  summarise(vol_pct_in_bin = sum(vol_pct), .groups = "drop") %>%
+  group_by(depth_class) %>%
+  mutate(proportion = vol_pct_in_bin / sum(vol_pct_in_bin)) %>%
+  ungroup()
+
+#Apply proportions to the known (mean) mass to get sub-bin mass concentrations
+subbin_mass <- subbin_proportions %>%
+  left_join(mass_250_2000, by = "depth_class") %>%
+  mutate(sub_bin_mass_g_m3 = mass_g_m3 * proportion) %>%
+  select(depth_class, sub_bin, sub_bin_mass_g_m3)
+
+
+###Build 4-class mass summary
+    #(100-250 from measured mass, other 3 from PSD-derived split) 
+
+fine_100_250_summary <- ss_mass_coarse %>%
+  filter(size_fraction_um == "100-250") %>%
+  group_by(depth_class) %>%
+  summarise(mean_conc_g_m3 = mean(ss_g_m3), .groups = "drop") %>%
+  mutate(size_class = "100-250")
+
+subbin_summary <- subbin_mass %>%
+  rename(mean_conc_g_m3 = sub_bin_mass_g_m3, size_class = sub_bin) %>%
+  mutate(size_class = as.character(size_class))
+
+coarse_summary_mass <- bind_rows(fine_100_250_summary, subbin_summary) %>%
+  mutate(
+    depth_class = factor(depth_class, levels = c("surface", "mid high", "mid mid", "mid low", "bottom")),
+    size_class  = factor(size_class, levels = c("1000-2000", "500-1000", "250-500", "100-250"))
+  )
+
+coarse_plot_data_mass <- ss_mass_coarse %>%
+  filter(size_fraction_um == "100-250") %>%
+  rename(size_class = size_fraction_um, conc_g_m3 = ss_g_m3) %>%
+  mutate(
+    depth_class = factor(depth_class, levels = c("surface", "mid high", "mid mid", "mid low", "bottom")),
+    size_class  = factor(size_class, levels = c("1000-2000", "500-1000", "250-500", "100-250"))
+  )
+
+###Per-replicate sub-bin masses for 250-2000 µm fraction
+
+#Per-replicate mass, with sample_replicate parsed from psa_sample_ID
+mass_250_2000_rep <- ss_mass_coarse %>%
+  filter(size_fraction_um == "250-2000") %>%
+  mutate(sample_replicate = as.integer(str_extract(psa_sample_ID, "(?<=PSA)\\d+"))) %>%
+  select(depth_class, sample_replicate, mass_g_m3 = ss_g_m3)
+
+#Per-replicate PSD (instrument replicates already averaged in psa_avg), 250-2000 only
+psd_250_2000_rep_binned <- psa_avg %>%
+  filter(size_class == "250-2000", diameter_um >= 250, diameter_um < 2000) %>%
+  mutate(sub_bin = cut(diameter_um, breaks = subbin_breaks, labels = subbin_labels, right = FALSE))
+
+#Proportion of in-range signal per sub-bin, per depth x replicate
+subbin_proportions_rep <- psd_250_2000_rep_binned %>%
+  group_by(depth_class, sample_replicate, sub_bin) %>%
+  summarise(vol_pct_in_bin = sum(vol_pct), .groups = "drop") %>%
+  group_by(depth_class, sample_replicate) %>%
+  mutate(proportion = vol_pct_in_bin / sum(vol_pct_in_bin)) %>%
+  ungroup()
+
+#Apply proportions to per-replicate mass
+subbin_mass_rep <- subbin_proportions_rep %>%
+  inner_join(mass_250_2000_rep, by = c("depth_class", "sample_replicate")) %>%
+  mutate(sub_bin_mass_g_m3 = mass_g_m3 * proportion) %>%
+  select(depth_class, sample_replicate, sub_bin, sub_bin_mass_g_m3)
+
+
+###Combine with 100-250 replicate points for plotting
+
+coarse_plot_data_mass_all <- bind_rows(
+  coarse_plot_data_mass %>% select(depth_class, size_class, conc_g_m3),
+  subbin_mass_rep %>%
+    rename(size_class = sub_bin, conc_g_m3 = sub_bin_mass_g_m3) %>%
+    mutate(size_class = as.character(size_class))
+) %>%
+  mutate(
+    depth_class = factor(depth_class, levels = c("surface", "mid high", "mid mid", "mid low", "bottom")),
+    size_class  = factor(size_class, levels = c("1000-2000", "500-1000", "250-500", "100-250"))
+  )
+
+size_class_colors <- c(
+  "100-250"   = "#c7e9f1",
+  "250-500"   = "#7fcdbb",
+  "500-1000"  = "#5996CF",
+  "1000-2000" = "#08519c"
+)
+
+ggplot() +
+  geom_col(
+    data = coarse_summary_mass,
+    aes(
+      x = mean_conc_g_m3,
+      y = interaction(depth_class, size_class, lex.order = TRUE),
+      fill = size_class
+    ),
+    width = 0.75
+  ) +
+  geom_point(
+    data = coarse_plot_data_mass_all,
+    aes(
+      x = conc_g_m3,
+      y = interaction(depth_class, size_class, lex.order = TRUE),
+      fill = size_class
+    ),
+    shape = 21,
+    size = 2.8,
+    stroke = 0.3,
+    position = position_jitter(height = 0.12, width = 0)
+  ) +
+  scale_fill_manual(values = size_class_colors) +
+  scale_y_discrete(
+    limits = rev,
+    labels = c(
+      "surface.1000-2000"  = "surface",
+      "surface.500-1000"   = "",
+      "surface.250-500"    = "",
+      "surface.100-250"    = "",
+      "mid high.1000-2000" = "mid high",
+      "mid high.500-1000"  = "",
+      "mid high.250-500"   = "",
+      "mid high.100-250"   = "",
+      "mid mid.1000-2000"  = "mid mid",
+      "mid mid.500-1000"   = "",
+      "mid mid.250-500"    = "",
+      "mid mid.100-250"    = "",
+      "mid low.1000-2000"  = "mid low",
+      "mid low.500-1000"   = "",
+      "mid low.250-500"    = "",
+      "mid low.100-250"    = "",
+      "bottom.1000-2000"   = "bottom",
+      "bottom.500-1000"    = "",
+      "bottom.250-500"     = "",
+      "bottom.100-250"     = ""
+    )
+  ) +
+  labs(
+    x = expression(TRWP~concentration~(g/m^3)),
+    y = NULL,
+    fill = "Size class"
+  ) +
+  theme_minimal() +
+  theme(
+    panel.grid.major.y = element_blank(),
+    axis.text.y = element_text(size = 11)
+  )
+
+###Rouse curve overlay on facet plot ----
+##Fit Rouse profiles to each size class of coarse SS data
+
+# join depth measurements (reuses depth_lookup / h_value already defined from TRWP Rouse fitting)
+coarse_profile_data <- coarse_plot_data_mass_all %>%
+  left_join(depth_lookup, by = "depth_class") %>%
+  mutate(h = h_value)
+
+# log-linear Rouse diagnostic setup: eta = (h - z) / z, log(C) = P * log(eta) + intercept
+coarse_rouse_data <- coarse_profile_data %>%
+  mutate(
+    eta = (h - mid_depth_cm) / mid_depth_cm,
+    log_eta = log(eta),
+    log_C = log(conc_g_m3)
+  ) %>%
+  filter(is.finite(log_eta), is.finite(log_C))
+
+# fit lm(log_C ~ log_eta) separately for each size class
+rouse_coefs <- coarse_rouse_data %>%
+  group_by(size_class) %>%
+  nest() %>%
+  mutate(
+    fit       = map(data, ~ lm(log_C ~ log_eta, data = .x)),
+    intercept = map_dbl(fit, ~ coef(.x)[["(Intercept)"]]),
+    P         = map_dbl(fit, ~ coef(.x)[["log_eta"]]),
+    r_squared = map_dbl(fit, ~ summary(.x)$r.squared)
+  ) %>%
+  select(size_class, intercept, P, r_squared) %>%
+  ungroup()
+
+print(rouse_coefs)
+
+# generate a smooth predicted curve per size class across the depth range, back-transformed to concentration
+z_seq <- seq(3, 37, length.out = 100)
+
+rouse_curves <- rouse_coefs %>%
+  mutate(curve = pmap(list(intercept, P), function(intercept, P) {
+    tibble(
+      mid_depth_cm = z_seq,
+      eta          = (h_value - z_seq) / z_seq,
+      conc_g_m3    = exp(intercept + P * log(eta))
+    )
+  })) %>%
+  select(size_class, curve) %>%
+  unnest(curve)
+
+###Plot 2x2 faceted concentration-depth profiles with Rouse fit overlay ----
+
+coarse_rouse_data <- coarse_rouse_data %>%
+  mutate(size_class = factor(size_class, levels = c("100-250", "250-500", "500-1000", "1000-2000")))
+rouse_curves <- rouse_curves %>%
+  mutate(size_class = factor(size_class, levels = c("100-250", "250-500", "500-1000", "1000-2000")))
+
+# mean concentration per depth x size class, joined to actual height-above-bed values
+rouse_summary_data <- coarse_summary_mass %>%
+  left_join(depth_lookup, by = "depth_class") %>%
+  mutate(size_class = factor(size_class, levels = c("100-250", "250-500", "500-1000", "1000-2000")))
+
+rouse_labels <- rouse_coefs %>%
+  mutate(
+    size_class = factor(size_class, levels = c("100-250", "250-500", "500-1000", "1000-2000")),
+    label = paste0("Z = ", round(P, 2))
+  )
+
+ggplot() +
+  geom_col(
+    data = rouse_summary_data,
+    aes(x = mean_conc_g_m3, y = mid_depth_cm, fill = size_class),
+    orientation = "y", width = 3
+  ) +
+  geom_point(
+    data = coarse_rouse_data,
+    aes(x = conc_g_m3, y = mid_depth_cm, fill = size_class),
+    shape = 21, size = 2.8, stroke = 0.3, alpha = 0.85,
+    position = position_jitter(height = 0.6, width = 0)
+  ) +
+  geom_line(
+    data = rouse_curves,
+    aes(x = conc_g_m3, y = mid_depth_cm),
+    color = "gray50", linetype = "dashed", linewidth = 0.8
+  ) +
+  geom_text(
+    data = rouse_labels,
+    aes(x = Inf, y = Inf, label = label),
+    hjust = 1.1, vjust = 1.5, size = 4, color = "black"
+  ) +
+  facet_wrap(~ size_class, ncol = 2, scales = "free_x",
+             labeller = labeller(size_class = ~ paste0(.x, " \u00b5m"))) +
+  scale_fill_manual(values = size_class_colors, guide = "none") +
+  labs(
+    x = expression(Suspended~sediment~concentration~(g/m^3)),
+    y = "Height above bed (cm)"
+    #title = "Concentration-depth profiles by size class with Rouse fits"
+  ) +
+  theme_minimal(base_size = 13)
+ggsave("figures/SS_rouse_coarse.png", width = 8, height = 5, dpi = 300, bg = "white")
+
+
+##Fines SSC ----
+## Stacked bar (mineral vs organic) with Rouse fit, suspended sediment fines ----
+#Mean mineral/organic concentration per depth, for the stacked bar
+fines_summary_stack <- ss_mass_fines %>%
+  group_by(depth_class) %>%
+  summarise(mean_msc = mean(msc_mg_L), mean_omc = mean(omc_mg_L), .groups = "drop") %>%
+  pivot_longer(cols = c(mean_msc, mean_omc), names_to = "component", values_to = "conc_mg_L") %>%
+  mutate(
+    component = recode(component, mean_msc = "Mineral sediment", mean_omc = "Organic matter"),
+    component = factor(component, levels = c("Organic matter", "Mineral sediment"))
+  ) %>%
+  left_join(depth_lookup, by = "depth_class")
+
+# per-replicate total SSC points
+fines_points <- fines_mass %>%
+  left_join(depth_lookup, by = "depth_class")
+
+# log-linear Rouse fit on total ssc_mg_L
+fines_rouse_data <- fines_points %>%
+  mutate(
+    h = h_value,
+    eta = (h - mid_depth_cm) / mid_depth_cm,
+    log_eta = log(eta),
+    log_C = log(ssc_mg_L)
+  ) %>%
+  filter(is.finite(log_eta), is.finite(log_C))
+
+fines_fit <- lm(log_C ~ log_eta, data = fines_rouse_data)
+fines_P <- coef(fines_fit)[["log_eta"]]
+fines_intercept <- coef(fines_fit)[["(Intercept)"]]
+
+z_seq <- seq(3, 37, length.out = 100)
+fines_rouse_curve <- tibble(
+  mid_depth_cm = z_seq,
+  eta = (h_value - z_seq) / z_seq,
+  ssc_mg_L = exp(fines_intercept + fines_P * log(eta))
+)
+
+component_colors <- c("Mineral sediment" = "#5996CF", "Organic matter" = "#c7e9f1")
+
+ggplot() +
+  geom_col(
+    data = fines_summary_stack,
+    aes(x = conc_mg_L, y = mid_depth_cm, fill = component),
+    orientation = "y", width = 3, position = "stack"
+  ) +
+  geom_point(
+    data = fines_points,
+    aes(x = ssc_mg_L, y = mid_depth_cm),
+    shape = 21, fill = "#c7e9f1", size = 2.8, stroke = 0.3, alpha = 0.85,
+    position = position_jitter(height = 0.6, width = 0)
+  ) +
+  geom_line(
+    data = fines_rouse_curve,
+    aes(x = ssc_mg_L, y = mid_depth_cm),
+    color = "gray50", linetype = "dashed", linewidth = 0.8
+  ) +
+  annotate("text", x = Inf, y = Inf, label = paste0("Z = ", round(fines_P, 2)),
+           hjust = 1.1, vjust = 1.5, size = 5.5, color = "black") +
+  scale_fill_manual(values = component_colors) +
+  labs(
+    x = "Suspended sediment concentration (mg/L)",
+    y = "Height above bed (cm)",
+    fill = NULL,
+    title = "1-100 µm"
+  ) +
+  theme_minimal(base_size = 13)
+ggsave("figures/SS_rouse_fines.png", width = 8, height = 5, dpi = 300, bg = "white")
 
 
 
