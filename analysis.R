@@ -2204,7 +2204,15 @@ ggsave("figures/SS_rouse_fines.png", width = 8, height = 5, dpi = 300, bg = "whi
 
 
 
-### Conceptual Rouse profiles by transport mode ----
+
+
+
+
+
+
+
+#Conceptual Rouse profiles as bar-style concentration plots ----
+
 h_value <- 38.1
 
 sampling_depths <- tibble(
@@ -2212,169 +2220,95 @@ sampling_depths <- tibble(
   depth_label = c("0–3 in", "3–6 in", "6–9 in", "9–12 in", "surface grab")
 )
 
-rouse_modes <- tibble(
-  P = c(0.4, 0.8, 2.5, 5.0),
-  transport_mode = factor(
-    c("Washload\nP = 0.4",
-      "Washload/suspended\nboundary\nP = 0.8",
-      "Suspended/bedload\nboundary\nP = 2.5",
-      "Bedload\nP = 5.0"),
-    levels = c("Washload\nP = 0.4",
-               "Washload/suspended\nboundary\nP = 0.8",
-               "Suspended/bedload\nboundary\nP = 2.5",
-               "Bedload\nP = 5.0")
+make_rouse_concept <- function(P_vals, labels, file_name) {
+  
+  rouse_modes <- tibble(
+    P = P_vals,
+    transport_mode = factor(labels, levels = labels)
   )
+  
+  z_seq <- seq(min(sampling_depths$mid_depth_cm),
+               max(sampling_depths$mid_depth_cm),
+               length.out = 300)
+  
+  curves <- crossing(mid_depth_cm = z_seq, rouse_modes) %>%
+    mutate(
+      eta = (h_value - mid_depth_cm) / mid_depth_cm,
+      conc = eta^P
+    ) %>%
+    group_by(transport_mode) %>%
+    mutate(conc = conc / max(conc, na.rm = TRUE)) %>%
+    ungroup()
+  
+  bars <- crossing(sampling_depths, rouse_modes) %>%
+    mutate(
+      eta = (h_value - mid_depth_cm) / mid_depth_cm,
+      conc = eta^P
+    ) %>%
+    group_by(transport_mode) %>%
+    mutate(conc = conc / max(conc, na.rm = TRUE)) %>%
+    ungroup()
+  
+  p <- ggplot() +
+    geom_col(
+      data = bars,
+      aes(x = conc, y = mid_depth_cm, fill = transport_mode),
+      orientation = "y",
+      width = 3,
+      alpha = 0.45,
+      show.legend = FALSE
+    ) +
+    geom_line(
+      data = curves,
+      aes(x = conc, y = mid_depth_cm),
+      color = "gray50",
+      linetype = "dashed",
+      linewidth = 0.9
+    ) +
+    geom_point(
+      data = bars,
+      aes(x = conc, y = mid_depth_cm),
+      size = 2.4,
+      shape = 21,
+      fill = "white",
+      color = "gray35"
+    ) +
+    facet_wrap(~ transport_mode, ncol = 2) +
+    scale_x_continuous(
+      limits = c(0, 1),
+      labels = scales::label_percent(accuracy = 1)
+    ) +
+    scale_y_continuous(
+      limits = c(0, h_value),
+      breaks = sampling_depths$mid_depth_cm,
+      labels = sampling_depths$depth_label
+    ) +
+    labs(
+      x = "Relative concentration\nscaled to profile maximum",
+      y = "Sampling height above bed"
+    ) +
+    theme_minimal(base_size = 13) +
+    theme(panel.grid.minor = element_blank())
+  
+  ggsave(file_name, p, width = 8, height = 5, dpi = 300, bg = "white")
+  p
+}
+
+make_rouse_concept(
+  P_vals = c(0.1, 0.4, 0.8, 2.5),
+  labels = c("Washload\nP = 0.1",
+             "Washload\nP = 0.4",
+             "Washload/suspended\nboundary\nP = 0.8",
+             "Suspended/bedload\nboundary\nP = 2.5"),
+  file_name = "figures/conceptual_rouse_transport_modes.png"
 )
 
-z_seq <- seq(min(sampling_depths$mid_depth_cm),
-             max(sampling_depths$mid_depth_cm),
-             length.out = 300)
-
-eta_ref <- (h_value - min(sampling_depths$mid_depth_cm)) /
-  min(sampling_depths$mid_depth_cm)
-
-rouse_concept_curves <- crossing(
-  mid_depth_cm = z_seq,
-  rouse_modes
-) %>%
-  mutate(
-    eta = (h_value - mid_depth_cm) / mid_depth_cm,
-    rel_conc = (eta / eta_ref)^P
-  )
-
-rouse_concept_points <- crossing(
-  sampling_depths,
-  rouse_modes
-) %>%
-  mutate(
-    eta = (h_value - mid_depth_cm) / mid_depth_cm,
-    rel_conc = (eta / eta_ref)^P
-  )
-
-ggplot(rouse_concept_curves,
-       aes(x = rel_conc, y = mid_depth_cm,
-           color = transport_mode, linetype = transport_mode)) +
-  geom_line(linewidth = 1) +
-  geom_point(
-    data = rouse_concept_points,
-    size = 2,
-    show.legend = FALSE
-  ) +
-  geom_hline(
-    data = sampling_depths,
-    aes(yintercept = mid_depth_cm),
-    color = "gray80",
-    linewidth = 0.3,
-    inherit.aes = FALSE
-  ) +
-  scale_x_continuous(
-    limits = c(0, 1),
-    labels = scales::label_percent(accuracy = 1)
-  ) +
-  scale_y_continuous(
-    limits = c(0, h_value),
-    breaks = sampling_depths$mid_depth_cm,
-    labels = sampling_depths$depth_label
-  ) +
-  labs(
-    x = "Relative concentration\nnormalized to bottom sampler midpoint",
-    y = "Sampling height above bed",
-    color = NULL,
-    linetype = NULL
-  ) +
-  theme_minimal(base_size = 13) +
-  theme(
-    legend.position = "right",
-    panel.grid.minor = element_blank()
-  )
-
-ggsave(
-  "figures/conceptual_rouse_transport_modes.png",
-  width = 8,
-  height = 5,
-  dpi = 300,
-  bg = "white"
+make_rouse_concept(
+  P_vals = c(-0.1, -0.4, -0.8, -2.5),
+  labels = c("Washload\nP = -0.1",
+             "Washload\nP = -0.4",
+             "Washload/suspended\nboundary\nP = -0.8",
+             "Suspended/surface load\nboundary\nP = -2.5"),
+  file_name = "figures/conceptual_rising_rouse_transport_modes.png"
 )
 
-
-### Conceptual reverse Rouse profiles: surface-concentrated modes ----
-
-rouse_modes_reverse <- tibble(
-  P = c(-0.4, -0.8, -2.5, -5.0),
-  transport_mode = factor(
-    c("Washload\nP = -0.4",
-      "Washload/suspended\nboundary\nP = -0.8",
-      "Suspended/surface load\nboundary\nP = -2.5",
-      "Surface load\nP = -5.0"),
-    levels = c("Washload\nP = -0.4",
-               "Washload/suspended\nboundary\nP = -0.8",
-               "Suspended/surface load\nboundary\nP = -2.5",
-               "Surface load\nP = -5.0")
-  )
-)
-
-eta_ref_surface <- (h_value - max(sampling_depths$mid_depth_cm)) /
-  max(sampling_depths$mid_depth_cm)
-
-rouse_concept_curves_reverse <- crossing(
-  mid_depth_cm = z_seq,
-  rouse_modes_reverse
-) %>%
-  mutate(
-    eta = (h_value - mid_depth_cm) / mid_depth_cm,
-    rel_conc = (eta / eta_ref_surface)^P
-  )
-
-rouse_concept_points_reverse <- crossing(
-  sampling_depths,
-  rouse_modes_reverse
-) %>%
-  mutate(
-    eta = (h_value - mid_depth_cm) / mid_depth_cm,
-    rel_conc = (eta / eta_ref_surface)^P
-  )
-
-ggplot(rouse_concept_curves_reverse,
-       aes(x = rel_conc, y = mid_depth_cm,
-           color = transport_mode, linetype = transport_mode)) +
-  geom_line(linewidth = 1) +
-  geom_point(
-    data = rouse_concept_points_reverse,
-    size = 2,
-    show.legend = FALSE
-  ) +
-  geom_hline(
-    data = sampling_depths,
-    aes(yintercept = mid_depth_cm),
-    color = "gray80",
-    linewidth = 0.3,
-    inherit.aes = FALSE
-  ) +
-  scale_x_continuous(
-    limits = c(0, 1),
-    labels = scales::label_percent(accuracy = 1)
-  ) +
-  scale_y_continuous(
-    limits = c(0, h_value),
-    breaks = sampling_depths$mid_depth_cm,
-    labels = sampling_depths$depth_label
-  ) +
-  labs(
-    x = "Relative concentration\nnormalized to surface sampler midpoint",
-    y = "Sampling height above bed",
-    color = NULL,
-    linetype = NULL
-  ) +
-  theme_minimal(base_size = 13) +
-  theme(
-    legend.position = "right",
-    panel.grid.minor = element_blank()
-  )
-
-ggsave(
-  "figures/conceptual_rising_rouse_transport_modes.png",
-  width = 8,
-  height = 5,
-  dpi = 300,
-  bg = "white"
-)
