@@ -631,7 +631,7 @@ fines_slope <- coef(lm_fines)[2]
 #Split data and calculate SBR mass
 #Rearrange model so SBR_ug = (IS_normalized_area - intercept) / slope
 fines_data <- py_data %>%
-  filter(split == "50" & !is.na(size_class)) %>%
+  filter(split == "50") %>%
   mutate(
     SBR_ug = (IS_normalized_area - fines_intercept) / fines_slope
   ) 
@@ -661,6 +661,13 @@ fines_LOQ_mass <- (fines_LOQ_signal - fines_intercept) / fines_slope
 # Print values
 fines_LOD_mass
 fines_LOQ_mass
+
+#Separate out fines data from 3 coarse samples with known particle counts (also run with 50 split)
+coarse_py_masses <- fines_data_parsed %>%
+  filter(is.na(size_class))
+
+fines_data_parsed <- fines_data_parsed %>%
+  filter(!is.na(size_class))
 
 # Set ordering for plotting
 fines_plot_data <- fines_data_parsed %>%
@@ -766,7 +773,6 @@ ggsave("figures/fines_raw_peak_area.png", width = 7, height = 5, dpi = 900, bg =
 
 
 
-
 ###Calculate concentrations ----
 #Read in water volume
 bulk_water_data <- read.csv("data/input_data/bulk_water_data.csv")
@@ -819,6 +825,17 @@ fines_plot_data_mass <- fines_plot_data_mass %>%
     trwp_per_L_max = tread_per_L_max/0.5,
     trwp_per_L_min = tread_per_L_min/0.5,
     trwp_per_L = tread_per_L/0.5
+  )
+
+#Also calculate masses for coarse particles of known count
+coarse_py_masses <- coarse_py_masses %>%
+  mutate(
+    tread_ug_max = (SBR_ug * ((1-0.03)/(1-0.15)))/(0.093), #From Rauert et al. 2021 (9.3% SBR)
+    tread_ug_min = (SBR_ug * ((1-0.03)/(1-0.15)))/(0.113), #From Eisentraut et al. 2018 (11.3% SBR)
+    tread_ug = (tread_ug_max + tread_ug_min)/2,
+    trwp_ug_max = tread_ug_max/0.5,
+    trwp_ug_min = tread_ug_min/0.5,
+    trwp_ug = tread_ug/0.5
   )
 
 #Per plot
@@ -2311,4 +2328,159 @@ make_rouse_concept(
              "Suspended/surface load\nboundary\nP = -2.5"),
   file_name = "figures/conceptual_rising_rouse_transport_modes.png"
 )
+
+
+
+#Count to mass conversion ----
+coarse_py_masses
+#MH2-100-250um (n = 111 particles)
+  #432.4083 ug TRWP
+  #3.89557 ug/particle average
+#S1-all (100-1000um) (n = 779 particles)
+  #3824.024 ug TRWP (1716.3355 ug + 2107.6881 ug A and B samples)
+  #4.908888 ug/particle average
+
+#Directly measured particle masses
+  #500-1000 µm = 56.435 µg/particle (n = 7)
+  #250-500 µm = 9.849 µg/particle (n = 166)
+
+#Add these measurement values to tibble
+
+
+###CHANGE MEAN LENGTH VALUES LATER WHEN FULL PSDS ARE IN!
+
+
+
+measured_mass_data <- tribble(
+  ~size_range,    ~length_um, ~mass_ug,  ~method,                  ~n_particles,
+  "100–250 µm",          175,  3.89557, "Py-GC/MS",                       111,
+  "100–1000 µm",         192,  4.908888, "Py-GC/MS",                       779,
+  "250–500 µm",          375,  9.849, "Directly measured mass",         166,
+  "500–1000 µm",         750,  56.435, "Directly measured mass",           7
+) %>%
+  mutate(
+    method = factor(
+      method,
+      levels = c("Py-GC/MS", "Directly measured mass")
+    )
+  )
+
+method_colors <- c(
+  "Py-GC/MS" = "#5996CF",
+  "Directly measured mass" = "#1D2951"
+)
+
+#Read in mock data from MaTCH (uses Barchiesi et al. 2023 volume equation, and same 3 density values as earlier)
+match_mock_data <- read_csv("data/input_data/match_mock_data.csv") %>%
+  mutate(
+    density = factor(
+      density_mg_um3,
+      levels = c(1.10e-9, 1.44e-9, 2.00e-9),
+      labels = c("1.1 g/cm³", "1.44 g/cm³", "2 g/cm³")
+    )
+  )
+
+
+#Plot linear
+ggplot(
+  match_mock_data,
+  aes(
+    x = length_um,
+    y = mass_ug,
+    color = density,
+    group = density
+  )
+) +
+  geom_line(linewidth = 0.8) +
+  geom_point(size = 1, alpha = 0.7) +
+  
+  scale_color_manual(
+    values = density_colors,
+    name = "Particle density"
+  ) +
+  
+  ggnewscale::new_scale_color() +
+  
+  geom_point(
+    data = measured_mass_data,
+    aes(
+      x = length_um,
+      y = mass_ug,
+      color = method
+    ),
+    inherit.aes = FALSE,
+    size = 3
+  ) +
+  
+  scale_color_manual(
+    values = method_colors,
+    name = "Mass measurement method"
+  ) +
+  
+  labs(
+    x = "Particle length (µm)",
+    y = "Particle mass (µg)"
+  ) +
+  
+  theme_classic() +
+  theme(
+    legend.position = "right"
+  )
+
+ggsave("figures/size_vs_mass_linear.png", last_plot(), width = 8, height = 5, dpi = 600, bg = "white")
+
+
+
+#Plot in log-log space
+ggplot(
+  match_mock_data,
+  aes(
+    x = length_um,
+    y = mass_ug,
+    color = density,
+    group = density
+  )
+) +
+  geom_line(linewidth = 0.8) +
+  geom_point(size = 1, alpha = 0.7) +
+  
+  scale_color_manual(
+    values = density_colors,
+    name = "Particle density"
+  ) +
+  
+  ggnewscale::new_scale_color() +
+  
+  geom_point(
+    data = measured_mass_data,
+    aes(
+      x = length_um,
+      y = mass_ug,
+      color = method
+    ),
+    inherit.aes = FALSE,
+    size = 3
+  ) +
+  
+  scale_color_manual(
+    values = method_colors,
+    name = "Mass measurement method"
+  ) +
+  scale_y_log10() +
+  labs(
+    x = "Particle length (µm)",
+    y = "Particle mass (µg)"
+  ) +
+  
+  theme_classic() +
+  theme(
+    legend.position = "right"
+  )
+
+ggsave("figures/size_vs_mass_log.png", last_plot(), width = 8, height = 5, dpi = 600, bg = "white")
+
+
+
+
+
 
